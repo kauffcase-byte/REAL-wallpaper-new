@@ -8,10 +8,9 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
-import java.util.concurrent.TimeUnit
+import java.text.DateFormat
+import java.util.Date
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
@@ -44,7 +43,9 @@ class MainActivity : Activity() {
             }.start()
         })
         root.addView(button("Stop") {
-            WorkManager.getInstance(this).cancelUniqueWork("daily_wallpaper")
+            WorkManager.getInstance(this).cancelUniqueWork(DailyScheduler.NAME)
+            getSharedPreferences(WallpaperChanger.PREFS, Context.MODE_PRIVATE)
+                .edit().remove(DailyScheduler.KEY_NEXT).apply()
             refresh()
         })
         setContentView(root)
@@ -61,11 +62,7 @@ class MainActivity : Activity() {
             return
         }
         Thread { try { WallpaperChanger.change(this) } catch (_: Exception) {} }.start()
-        val req = PeriodicWorkRequestBuilder<WallpaperWorker>(24, TimeUnit.HOURS)
-            .setInitialDelay(24, TimeUnit.HOURS)
-            .build()
-        WorkManager.getInstance(this)
-            .enqueueUniquePeriodicWork("daily_wallpaper", ExistingPeriodicWorkPolicy.UPDATE, req)
+        DailyScheduler.scheduleNext(this)
         refresh()
     }
 
@@ -82,11 +79,15 @@ class MainActivity : Activity() {
     }
 
     private fun refresh() {
-        val folder = getSharedPreferences(WallpaperChanger.PREFS, Context.MODE_PRIVATE)
-            .getString(WallpaperChanger.KEY_FOLDER, null)
-        val infos = WorkManager.getInstance(this).getWorkInfosForUniqueWork("daily_wallpaper").get()
+        val prefs = getSharedPreferences(WallpaperChanger.PREFS, Context.MODE_PRIVATE)
+        val folder = prefs.getString(WallpaperChanger.KEY_FOLDER, null)
+        val next = prefs.getLong(DailyScheduler.KEY_NEXT, 0L)
+        val infos = WorkManager.getInstance(this).getWorkInfosForUniqueWork(DailyScheduler.NAME).get()
         val active = infos.any { !it.state.isFinished }
+        val nextText = if (active && next > 0)
+            "ON, next change: " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(next))
+        else "OFF"
         status.text = "Folder: " + (if (folder == null) "not chosen" else "chosen") +
-            "\nDaily change: " + (if (active) "ON (every 24h)" else "OFF")
+            "\nDaily random change: " + nextText
     }
 }
